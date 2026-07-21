@@ -21,6 +21,15 @@
       "mode": "view"
     }
   ],
+  "preferences": [
+    {
+      "name": "scoopRoot",
+      "title": "Scoop Root",
+      "description": "Optional custom Scoop root path. Leave empty to auto-detect.",
+      "type": "textfield",
+      "required": false
+    }
+  ],
   "tools": [],
   "dependencies": {
     "@raycast/api": "^1.104.20",

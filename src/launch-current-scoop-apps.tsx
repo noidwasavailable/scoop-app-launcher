@@ -1,4 +1,11 @@
-import { ActionPanel, Action, Icon, List } from "@raycast/api";
+import {
+    ActionPanel,
+    Action,
+    Icon,
+    List,
+    getPreferenceValues,
+    openExtensionPreferences,
+} from "@raycast/api";
 import { runPowerShellScript, useFrecencySorting, usePromise } from "@raycast/utils";
 import fs from "fs";
 import path from "path";
@@ -6,6 +13,16 @@ import path from "path";
 type AppEntry = {
     app: string;
     exe: string;
+};
+
+type Preferences = {
+    scoopRoot?: string;
+};
+
+type ResolvedData = {
+    userHome: string;
+    scoopRoot: string;
+    apps: AppEntry[];
 };
 
 const getCurrentUserHome = async () => {
@@ -16,31 +33,44 @@ Write-Output $home
     return (await runPowerShellScript(script)).trim();
 };
 
-const getCurrentScoopApps = (userHome: string): AppEntry[] => {
-    const scoopPath = path.join(userHome, "scoop", "apps");
+const getCurrentScoopApps = (scoopRoot: string): AppEntry[] => {
+    const appsPath = path.join(scoopRoot, "apps");
 
-    if (!fs.existsSync(scoopPath)) return [];
+    if (!fs.existsSync(appsPath)) return [];
 
-    const appDirs = fs.readdirSync(scoopPath, { withFileTypes: true }).filter((dirent) => dirent.isDirectory());
+    const appDirs = fs
+        .readdirSync(appsPath, { withFileTypes: true })
+        .filter((dirent) => dirent.isDirectory());
 
     return appDirs.flatMap((dirent) => {
-        const executableDir = path.join(scoopPath, dirent.name, "current");
-        if (!fs.existsSync(executableDir)) return [];
+        const currentDir = path.join(appsPath, dirent.name, "current");
+        if (!fs.existsSync(currentDir)) return [];
 
-        const exe = fs.readdirSync(executableDir).find((file) => file.toLowerCase().endsWith(".exe"));
+        const exe = fs.readdirSync(currentDir).find((file) => file.toLowerCase().endsWith(".exe"));
         if (!exe) return [];
 
         return [
             {
                 app: dirent.name,
-                exe: path.join(executableDir, exe),
+                exe: path.join(currentDir, exe),
             },
         ];
     });
 };
 
-const launchApp = async (app: string, userHome: string) => {
+const resolveData = async (): Promise<ResolvedData> => {
+    const prefs = getPreferenceValues<Preferences>();
+
+    const userHome = await getCurrentUserHome();
+    const scoopRoot = prefs.scoopRoot?.trim() || path.join(userHome, "scoop");
+    const apps = getCurrentScoopApps(scoopRoot);
+
+    return { userHome, scoopRoot, apps };
+};
+
+const launchApp = async (appExe: string, userHome: string) => {
     const psHome = userHome.replace(/\\/g, "\\\\");
+    const psExe = appExe.replace(/\\/g, "\\\\");
 
     const launchScript = `
 $home = "${psHome}"
@@ -49,27 +79,57 @@ $env:HOMEDRIVE = "C:"
 $env:HOMEPATH = $home.Substring(2)
 $env:LOCALAPPDATA = Join-Path $home "AppData\\Local"
 $env:APPDATA = Join-Path $home "AppData\\Roaming"
-Start-Process "${app.replace(/\\/g, "\\\\")}"
+Start-Process "${psExe}"
 `;
 
     await runPowerShellScript(launchScript);
 };
 
 export default function Command() {
-    const { data: userHome, isLoading: userLoading } = usePromise(getCurrentUserHome, []);
-
-    const apps = userHome ? getCurrentScoopApps(userHome) : [];
-    const { data, visitItem, resetRanking } = useFrecencySorting(apps, {
+    const { data, isLoading, error } = usePromise(resolveData, []);
+    const { visitItem, resetRanking } = useFrecencySorting(data?.apps ?? [], {
         key: (app) => app.app,
     });
 
-    if (userLoading || !userHome) {
+    if (error) {
+        return (
+            <List>
+                <List.EmptyView
+                    title="Could not load Scoop apps"
+                    description="Check your Scoop root preference or make sure Scoop is installed."
+                    actions={
+                        <ActionPanel>
+                            <Action title="Open Extension Preferences" onAction={openExtensionPreferences} />
+                        </ActionPanel>
+                    }
+                />
+            </List>
+        );
+    }
+
+    if (isLoading || !data) {
         return <List isLoading />;
     }
 
+    if (!data.apps.length) {
+        return (
+            <List>
+                <List.EmptyView
+                    title="No Scoop apps found"
+                    description={`Looked in ${path.join(data.scoopRoot, "apps")}`}
+                    actions={
+                        <ActionPanel>
+                            <Action title="Open Extension Preferences" onAction={openExtensionPreferences} />
+                        </ActionPanel>
+                    }
+                />
+            </List>
+        );
+    }
+
     return (
-        <List isLoading={!data}>
-            {data.map((app) => (
+        <List>
+            {data.apps.map((app) => (
                 <List.Item
                     key={app.app}
                     title={app.app}
@@ -79,7 +139,7 @@ export default function Command() {
                                 title="Launch"
                                 onAction={() => {
                                     visitItem(app);
-                                    void launchApp(app.exe, userHome);
+                                    void launchApp(app.exe, data.userHome);
                                 }}
                                 autoFocus
                             />
