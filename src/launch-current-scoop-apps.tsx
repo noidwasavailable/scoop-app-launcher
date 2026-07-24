@@ -76,17 +76,25 @@ const resolveData = async (): Promise<ResolvedData> => {
   return { userHome, scoopRoot, apps };
 };
 
-const launchApp = async (appExe: string, userHome: string, args: string[]) => {
+const launchApp = async (appExe: string, userHome: string, args: string[], runAsAdmin: boolean = false) => {
   const psString = (value: string) => `'${value.replace(/'/g, "''")}'`;
 
-  const launchScript = `
-$home = "${psString(userHome)}"
+  const psArray = (values: string[]) => `@(${values.map(psString).join(", ")})`;
+
+  const launchScript =
+    `
+$home = ${psString(userHome)}
 $env:USERPROFILE = $home
 $env:HOMEDRIVE = "C:"
 $env:HOMEPATH = $home.Substring(2)
 $env:LOCALAPPDATA = Join-Path $home "AppData\\Local"
 $env:APPDATA = Join-Path $home "AppData\\Roaming"
-Start-Process -FilePath ${psString(appExe)} -ArgumentList ${psString(args.join(" "))}
+
+Start-Process ` +
+    `-FilePath ${psString(appExe)} ` +
+    `-ArgumentList ${psArray(args)} ` +
+    (runAsAdmin ? `-Verb RunAs ` : ``) +
+    `-WorkingDirectory $home
   `;
 
   await runPowerShellScript(launchScript);
@@ -109,7 +117,7 @@ function AppsList({ apps, userHome, scoopRoot }: { apps: AppEntry[]; userHome: s
           description={`Looked in ${path.join(scoopRoot, "apps")}`}
           actions={
             <ActionPanel>
-              <Action title="Open Extension Preferences" onAction={openExtensionPreferences} />
+              <Action icon={Icon.Cog} title="Open Extension Preferences" onAction={openExtensionPreferences} />
             </ActionPanel>
           }
         />
@@ -127,10 +135,18 @@ function AppsList({ apps, userHome, scoopRoot }: { apps: AppEntry[]; userHome: s
             <ActionPanel>
               <Action
                 title="Launch"
+                icon={Icon.AppWindow}
                 onAction={() => {
-                  void visitItem(app).then(() => launchApp(app.exePath, userHome, app.args ? [app.args] : []));
+                  visitItem(app).then(() => launchApp(app.exePath, userHome, app.args ? [app.args] : []));
                 }}
                 autoFocus
+              />
+              <Action
+                title="Run as Administrator"
+                icon={Icon.Shield}
+                onAction={() => {
+                  visitItem(app).then(() => launchApp(app.exePath, userHome, app.args ? [app.args] : [], true));
+                }}
               />
               <Action title="Reset Ranking" icon={Icon.ArrowCounterClockwise} onAction={() => resetRanking(app)} />
             </ActionPanel>
