@@ -93,7 +93,11 @@ Start-Process -FilePath ${psString(appExe)} -ArgumentList ${psString(args.join("
 };
 
 function AppsList({ apps, userHome, scoopRoot }: { apps: AppEntry[]; userHome: string; scoopRoot: string }) {
-  const { data: sortedApps, visitItem, resetRanking } = useFrecencySorting(apps, {
+  const {
+    data: sortedApps,
+    visitItem,
+    resetRanking,
+  } = useFrecencySorting(apps, {
     key: (app) => app.app,
   });
 
